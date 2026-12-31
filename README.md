@@ -19,6 +19,8 @@ Static files with no build step; open `index.html` directly or host the folder a
 
 - `geometry.js`: circles, lines and solids
 - `app.js`: settings (`DEFAULTS`, `CONTROLS`), sidebar, modulation and drawing
-- `vendor/ogl.min.js`: the parts of [OGL](https://github.com/oframe/ogl) 1.0.11 used here (Unlicense), bundled with esbuild from `export {Renderer,Program,Mesh,Geometry} from 'ogl'` as an IIFE named `OGL`
+- `vendor/ogl.min.js`: the parts of [OGL](https://github.com/oframe/ogl) 1.0.11 used here (Unlicense), bundled with esbuild from `export {Renderer,Program,Mesh,Geometry,RenderTarget} from 'ogl'` as an IIFE named `OGL`
 
 The star tetrahedron, cube, octahedron and icosahedron are picked from the cube's own 78 lines, so they always read as accents of it. The dodecahedron's outline is not on those lines (only its three centre spokes are); it joins the midpoints of the outer hexagon's sides.
+
+Layers are drawn bottom to top: lit background, lines, circles, then the solids from 4 faces to 20. Each solid blurs everything below it, shades its faces from a light in the upper left, and draws its own edges on top.

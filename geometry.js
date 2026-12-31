@@ -33,6 +33,34 @@ const GEO = (() => {
     dodeca.push([...at['I' + (k + 2) % 6], ...between(mid(k), mid(k + 1), 0.78)]);
   }
 
+  // Visible faces, for frosting and lighting. nz is how directly a face looks
+  // at the viewer (from the real solid); it leans outward from the centre.
+  const face = (nz, pts) => {
+    const poly = pts.map(p => typeof p === 'string' ? at[p] : p);
+    const cx = poly.reduce((s, p) => s + p[0], 0), cy = poly.reduce((s, p) => s + p[1], 0);
+    const d = Math.hypot(cx, cy), side = nz < 1 && d > 1e-6 ? Math.sqrt(1 - nz * nz) / d : 0;
+    return { poly, normal: [cx * side, cy * side, nz] };
+  };
+  const faces = (nz, s) => s.split(', ').map(f => face(nz, f.split(' ')));
+  const TIP = RING / Math.sqrt(3); // where the star's two triangles cross
+  const pentagons = [0, 2, 4].flatMap(k => {
+    const a = between(mid(k), mid(k + 1), 0.22), b = between(mid(k), mid(k + 1), 0.78);
+    return [
+      face(0.795, ['C', 'I' + k, a, b, 'I' + (k + 2) % 6]),
+      face(0.188, ['I' + k, a, mid(k), mid(k + 5), between(mid(k + 4), mid(k + 5), 0.78)]),
+    ];
+  });
+  const FACES = {
+    tetra: [...[1, 3, 5].map(k => face(1, ['O' + k, polar(TIP, 60 + 60 * k), polar(TIP, 120 + 60 * k)])),
+      ...faces(1 / 3, 'C O0 O2, C O2 O4, C O4 O0')],
+    cube: faces(0.577, 'C O5 O0 O1, C O1 O2 O3, C O3 O4 O5'),
+    octa: [...faces(1, 'O0 O2 O4'), ...faces(1 / 3, 'O0 O1 O2, O2 O3 O4, O4 O5 O0'),
+      ...faces(1, 'I0 I2 I4'), ...faces(1 / 3, 'I0 I1 I2, I2 I3 I4, I4 I5 I0')],
+    dodeca: pentagons,
+    icosa: [...faces(1, 'I1 I3 I5'), ...faces(0.745, 'I5 O0 I1, I1 O2 I3, I3 O4 I5'),
+      ...faces(1 / 3, 'O0 O1 I1, O1 O2 I1, O2 O3 I3, O3 O4 I3, O4 O5 I5, O5 O0 I5')],
+  };
+
   // front: full strength. back: hidden edges, drawn faintly.
   const solids = {
     tetra:  { name: 'Star tetra', faces: 4, front: [...UP, ...DOWN, ...up, ...strokes('O0-C O2-C O4-C')], back: [] },
@@ -41,5 +69,6 @@ const GEO = (() => {
     dodeca: { name: 'Dodecahedron', faces: 12, front: dodeca, back: [] },
     icosa:  { name: 'Icosahedron', faces: 20, front: [...HEX, ...UP, ...down, ...strokes('O1-I1 O3-I3 O5-I5')], back: [] },
   };
+  for (const k in solids) solids[k].surfaces = FACES[k];
   return { RING, nodes, links, solids };
 })();

@@ -9,6 +9,7 @@ const DEFAULTS = {
   bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
   lineSpeed: 0.07, lineDepth: 0.7,
+  haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
   elements: {
     circles: { on: true, accent: false, color: '#e6e8f5' },
@@ -43,6 +44,11 @@ const CONTROLS = [
   { title: 'Connecting lines', items: [
     ['lineSpeed', 'LFO speed', 0, 2, 0.01, v => v.toFixed(2) + ' Hz'],
     ['lineDepth', 'Fade depth', 0, 1, 0.01, pct] ] },
+  { title: 'Depth and light', items: [
+    ['haze', 'Haze', 0, 1, 0.01, pct],
+    ['blur', 'Blur', 0, 1, 0.01, pct],
+    ['shade', 'Face shading', 0, 1, 0.01, pct],
+    ['light', 'Light', 0, 1, 0.01, pct] ] },
   { title: 'Look', items: [
     ['accent', 'Accent', 0, 1, 0.01, pct],
     ['kick', 'Beat pulse', 0, 1, 0.01, pct],
@@ -191,7 +197,6 @@ if (!renderer || !renderer.gl || !renderer.isWebgl2) {
   return;
 }
 const gl = renderer.gl;
-gl.clearColor(0x0d / 255, 0x0e / 255, 0x12 / 255, 1);
 
 const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
 const HEAD = '#version 300 es\nprecision highp float;\n';
@@ -202,27 +207,31 @@ const INK = `
     return max(core, uGlow * .55 * exp(-max(d - w * .5, 0.) / (7. * uPx)));
   }`;
 
-// One instanced draw call per kind of shape.
-function batch(count, attrs, vertex, fragment) {
+function program(vertex, fragment, uniforms) {
+  return new OGL.Program(gl, { vertex: HEAD + vertex, fragment: HEAD + fragment, depthTest: false, depthWrite: false, cullFace: false,
+    uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])) });
+}
+function inkProgram(vertex, fragment) {
+  const p = program(vertex, INK + fragment, { uRes: [1, 1], uGlow: 0, uPx: 1, uFill: 0 });
+  // MAX blending: the many overlapping lines never add up to a white blob.
+  p.setBlendFunc(gl.ONE, gl.ONE);
+  p.setBlendEquation(gl.MAX, gl.MAX);
+  return p;
+}
+
+// A set of instanced shapes drawn in one call.
+function batch(count, attrs, prog) {
   const data = {}, geometry = { position: { size: 2, data: QUAD } };
   for (const [name, size] of Object.entries(attrs)) {
     data[name] = new Float32Array(count * size);
     geometry[name] = { instanced: 1, size, data: data[name], usage: gl.DYNAMIC_DRAW };
   }
   const g = new OGL.Geometry(gl, geometry);
-  const program = new OGL.Program(gl, {
-    vertex: HEAD + vertex, fragment: HEAD + INK + fragment, transparent: true, depthTest: false, depthWrite: false, cullFace: false,
-    uniforms: { uRes: { value: [1, 1] }, uGlow: { value: 0 }, uPx: { value: 1 }, uFill: { value: 0 } },
-  });
-  // MAX blending: the many overlapping lines never add up to a white blob.
-  program.setBlendFunc(gl.ONE, gl.ONE);
-  program.setBlendEquation(gl.MAX, gl.MAX);
-  const mesh = new OGL.Mesh(gl, { mode: gl.TRIANGLE_STRIP, geometry: g, program, frustumCulled: false });
-  return { data, mesh, program, flush() { for (const n in attrs) g.attributes[n].needsUpdate = true; } };
+  const mesh = new OGL.Mesh(gl, { mode: gl.TRIANGLE_STRIP, geometry: g, program: prog, frustumCulled: false });
+  return { data, mesh, n: 0, flush() { for (const n in attrs) g.attributes[n].needsUpdate = true; } };
 }
 
-const lineCount = GEO.links.length + SOLIDS.reduce((n, [, s]) => n + s.front.length + s.back.length, 0);
-const strokes = batch(lineCount, { iEnds: 4, iStyle: 3, iColor: 3 }, `
+const strokeProgram = inkProgram(`
   in vec2 position; in vec4 iEnds; in vec3 iStyle, iColor;
   uniform vec2 uRes; uniform float uGlow, uPx;
   out vec2 vP; flat out vec4 vEnds; flat out vec3 vStyle, vColor;
@@ -241,7 +250,11 @@ const strokes = batch(lineCount, { iEnds: 4, iStyle: 3, iColor: 3 }, `
     o = vec4(vColor * ink(length(p - d * t), vStyle.x) * mix(vStyle.y, vStyle.z, t), 1);
   }`);
 
-const rings = batch(GEO.nodes.length, { iRing: 3, iStyle: 2, iColor: 3 }, `
+const strokeBatch = count => batch(count, { iEnds: 4, iStyle: 3, iColor: 3 }, strokeProgram);
+const web = strokeBatch(GEO.links.length);
+const edges = Object.fromEntries(SOLIDS.map(([k, s]) => [k, strokeBatch(s.front.length + s.back.length)]));
+
+const ringProgram = inkProgram(`
   in vec2 position; in vec3 iRing, iColor; in vec2 iStyle;
   uniform vec2 uRes; uniform float uGlow, uPx;
   out vec2 vP; flat out float vR; flat out vec2 vStyle; flat out vec3 vColor;
@@ -254,12 +267,100 @@ const rings = batch(GEO.nodes.length, { iRing: 3, iStyle: 2, iColor: 3 }, `
   void main() {
     float d = length(vP) - vR;
     float a = max(ink(abs(d), vStyle.x), uFill * smoothstep(.6, -.6, d));
-    o = vec4(vColor * a * vStyle.y, 1);
+    o = vec4(vColor, 1) * a * vStyle.y;
   }`);
+
+ringProgram.setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // so the faint fill sits evenly on the gradient
+ringProgram.setBlendEquation(gl.FUNC_ADD, gl.FUNC_ADD);
+const rings = batch(GEO.nodes.length, { iRing: 3, iStyle: 2, iColor: 3 }, ringProgram);
+
+/* Light comes from the upper left, in front of the figure. */
+const LIGHT = `
+  const vec3 L = vec3(-.52, .63, .577);
+  uniform float uLight;
+  float falloff(vec2 uv, float aspect) { // 1 beside the light, fading with distance
+    vec2 d = (uv - vec2(-.05, 1.08)) * vec2(aspect, 1.) / max(aspect, 1.) * 1.7;
+    return 1. / (1. + 1.5 * dot(d, d));
+  }`;
+
+// Full-screen passes
+const screen = new OGL.Geometry(gl, { position: { size: 2, data: new Float32Array([-1, -1, 3, -1, -1, 3]) } });
+const pass = (fragment, uniforms) => new OGL.Mesh(gl, { geometry: screen, frustumCulled: false, program: program(`
+  in vec2 position; out vec2 vUv; void main() { vUv = position * .5 + .5; gl_Position = vec4(position, 0, 1); }`,
+  'in vec2 vUv; out vec4 o;' + fragment, uniforms) });
+const backdrop = pass(LIGHT + `uniform vec2 uRes;
+  void main() {
+    float f = falloff(vUv, uRes.x / uRes.y);
+    o = vec4(vec3(.051, .055, .071) * mix(1., .55 + f, uLight) + vec3(.135, .145, .18) * uLight * f * f, 1);
+  }`, { uRes: [1, 1], uLight: 0 });
+const shrink = pass(`uniform sampler2D tMap; uniform vec2 uStep; // 4x4 average
+  void main() { o = .25 * (texture(tMap, vUv + uStep) + texture(tMap, vUv - uStep)
+    + texture(tMap, vUv + uStep * vec2(1, -1)) + texture(tMap, vUv - uStep * vec2(1, -1))); }`, { tMap: null, uStep: [0, 0] });
+const smear = pass(`uniform sampler2D tMap; uniform vec2 uStep; // Gaussian, one direction
+  void main() {
+    vec4 sum = vec4(0); float total = 0.;
+    for (int i = -8; i <= 8; i++) { float x = float(i), w = exp(-x * x / 20.); sum += w * texture(tMap, vUv + uStep * x); total += w; }
+    o = sum / total;
+  }`, { tMap: null, uStep: [0, 0] });
+const present = pass(`uniform sampler2D tMap;
+  void main() { // a little noise keeps the dark gradient from banding
+    float r = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+    o = vec4(texture(tMap, vUv).rgb + (r - .5) / 255., 1);
+  }`, { tMap: null });
+
+// Frosted, lit faces of a solid. Reads the blurred picture of what is below.
+const glass = program(LIGHT + `
+  in vec2 position; in vec3 normal; uniform vec2 uRes, uTurn;
+  out float vLit; out vec2 vUv;
+  void main() {
+    mat2 m = mat2(uTurn.x, uTurn.y, -uTurn.y, uTurn.x);
+    vec2 p = m * position / uRes * 2.;
+    vLit = dot(vec3(m * normal.xy / length(uTurn), normal.z), L);
+    vUv = p * .5 + .5; gl_Position = vec4(p, 0, 1);
+  }`, LIGHT + `
+  in float vLit; in vec2 vUv; uniform sampler2D tBlur; uniform vec2 uRes;
+  uniform vec3 uColor; uniform float uLevel, uHaze, uShade; out vec4 o;
+  void main() {
+    float near = falloff(vUv, uRes.x / uRes.y), lit = max(vLit, 0.);
+    float dark = 1. - uShade * .8 * smoothstep(.55, -.35, vLit);   // faces turned away from the light
+    vec3 tint = mix(uColor, vec3(1), .25) * uShade * lit * lit * (.08 + .5 * near * uLight);
+    vec3 frost = texture(tBlur, vUv).rgb * uHaze * dark + tint;
+    o = vec4(frost, 1. - (1. - uHaze) * dark) * uLevel;
+  }`, { tBlur: null, uRes: [1, 1], uTurn: [1, 0], uColor: [1, 1, 1], uLevel: 0, uHaze: 0, uShade: 0, uLight: 0 });
+glass.setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+glass.setBlendEquation(gl.FUNC_ADD, gl.FUNC_ADD);
+const panes = Object.fromEntries(SOLIDS.map(([key, s]) => {
+  const pos = [], nor = [];
+  for (const { poly, normal } of s.surfaces)
+    for (let i = 1; i < poly.length - 1; i++)
+      for (const v of [poly[0], poly[i], poly[i + 1]]) { pos.push(...v); nor.push(...normal); }
+  const geometry = new OGL.Geometry(gl, { position: { size: 2, data: new Float32Array(pos) }, normal: { size: 3, data: new Float32Array(nor) } });
+  return [key, new OGL.Mesh(gl, { geometry, program: glass, frustumCulled: false })];
+}));
+
+// Offscreen pictures: the scene, and two quarter-size ones for blurring.
+const deep = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+const target = () => new OGL.RenderTarget(gl, { width: 4, height: 4, depth: false, minFilter: gl.LINEAR, magFilter: gl.LINEAR,
+  ...(deep && { type: gl.HALF_FLOAT, format: gl.RGBA, internalFormat: gl.RGBA16F }) });
+const sceneT = target(), blurA = target(), blurB = target();
+const render = (mesh, to) => renderer.render({ scene: mesh, target: to, clear: false });
+function runPass(mesh, to, uniforms) {
+  for (const k in uniforms) mesh.program.uniforms[k].value = uniforms[k];
+  render(mesh, to);
+}
+function blurScene(px) {
+  const w = blurA.width, h = blurA.height, r = P.blur * 2 * px / 2; // sample spacing, quarter-size px
+  runPass(shrink, blurA, { tMap: sceneT.texture, uStep: [1 / sceneT.width, 1 / sceneT.height] });
+  runPass(smear, blurB, { tMap: blurA.texture, uStep: [r / w, 0] });
+  runPass(smear, blurA, { tMap: blurB.texture, uStep: [0, r / h] });
+}
 
 function resize() {
   renderer.dpr = Math.min(devicePixelRatio || 1, 2);
   renderer.setSize(Math.max(1, stage.clientWidth), Math.max(1, stage.clientHeight));
+  const w = canvas.width, h = canvas.height;
+  sceneT.setSize(w, h);
+  for (const t of [blurA, blurB]) t.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
 }
 new ResizeObserver(() => { resize(); draw(); }).observe(stage);
 
@@ -313,27 +414,26 @@ function draw() {
   const S = Math.min(W, H) * 0.47 / (GEO.RING + 1) * P.zoom;
   const ca = Math.cos(clock.angle) * S, sa = Math.sin(clock.angle) * S;
   const X = (x, y) => x * ca - y * sa, Y = (x, y) => x * sa + y * ca;
-  const { iEnds, iStyle, iColor } = strokes.data;
   const level = { circles: 0, lines: 0 };
-  let n = 0;
-  const put = (x1, y1, x2, y2, st, a1, a2) => {
+  const put = (batch, x1, y1, x2, y2, st, a1, a2) => {
+    const { iEnds, iStyle, iColor } = batch.data, n = batch.n++;
     iEnds.set([X(x1, y1), Y(x1, y1), X(x2, y2), Y(x2, y2)], n * 4);
     iStyle.set([st.w, st.on ? a1 * st.a : 0, st.on ? a2 * st.a : 0], n * 3);
-    iColor.set(st.rgb, n * 3); n++;
+    iColor.set(st.rgb, n * 3);
   };
 
   const ls = style('lines', px);
   for (const [i, j] of GEO.links) {
     const [x1, y1] = GEO.nodes[i], [x2, y2] = GEO.nodes[j];
     const a = wave(clock.line, x1 / GEO.RING, y1 / GEO.RING, P.lineDepth), b = wave(clock.line, x2 / GEO.RING, y2 / GEO.RING, P.lineDepth);
-    put(x1, y1, x2, y2, ls, a, b); level.lines += (a + b) / 2 / GEO.links.length;
+    put(web, x1, y1, x2, y2, ls, a, b); level.lines += (a + b) / 2 / GEO.links.length;
   }
 
   const levels = solidLevels();
   for (const [key, s] of SOLIDS) {
     const l = level[key] = levels[key].level, st = style(key, px);
-    for (const e of s.front) put(...e, st, l, l);
-    for (const e of s.back) put(...e, st, l * BACK, l * BACK);
+    for (const e of s.front) put(edges[key], ...e, st, l, l);
+    for (const e of s.back) put(edges[key], ...e, st, l * BACK, l * BACK);
   }
 
   const cs = style('circles', px), R = rings.data;
@@ -345,13 +445,25 @@ function draw() {
     R.iColor.set(cs.rgb, i * 3);
   });
 
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  for (const b of [strokes, rings]) {
-    const u = b.program.uniforms;
+  for (const p of [strokeProgram, ringProgram]) {
+    const u = p.uniforms;
     u.uRes.value = [W, H]; u.uGlow.value = P.glow; u.uPx.value = px; u.uFill.value = P.fill;
-    b.flush();
-    renderer.render({ scene: b.mesh, clear: false });
   }
+  const show = b => { b.flush(); b.n = 0; render(b.mesh, sceneT); };
+  runPass(backdrop, sceneT, { uRes: [W, H], uLight: P.light });
+  show(web); show(rings);
+  // Solids stack from 4 faces up to 20, each frosting everything below it.
+  for (const [key] of SOLIDS) {
+    if (P.elements[key].on && level[key] > 0.002 && (P.haze || P.shade)) {
+      if (P.haze) blurScene(px);
+      // Reach the outside of the stroke, so shared edges below are frosted too.
+      const grow = 1 + (style(key, px).w / 2 + px) / (Math.sqrt(12) * S);
+      runPass(panes[key], sceneT, { tBlur: blurA.texture, uRes: [W, H], uTurn: [ca * grow, sa * grow], uColor: rgb(P.elements[key].color),
+        uLevel: level[key], uHaze: P.haze, uShade: P.shade, uLight: P.light });
+    }
+    show(edges[key]);
+  }
+  runPass(present, undefined, { tMap: sceneT.texture });
   if (!document.body.classList.contains('closed'))
     for (const k in meters) meters[k].style.transform = `scaleX(${P.elements[k].on ? level[k].toFixed(3) : 0})`;
 }
