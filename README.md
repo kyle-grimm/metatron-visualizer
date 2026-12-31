@@ -27,4 +27,4 @@ Static files with no build step; open `index.html` directly or host the folder a
 
 The star tetrahedron, cube, octahedron and icosahedron are picked from the cube's own 78 lines, so they always read as accents of it. The dodecahedron is smaller: its corners are crossings of those lines, and all of its visible edges except the six short outline joins lie on them.
 
-Layers are drawn bottom to top: lit background, lines, circles, then the solids from 4 faces to 20. Each solid blurs everything below it, shades its faces from a light in the upper left, and draws its own edges on top.
+Layers are drawn bottom to top: lit background, dim background circles, lines, circles, then the solids from 4 faces to 20. Each solid blurs everything below it, shades its faces from a light in the upper left, and draws its own edges on top.

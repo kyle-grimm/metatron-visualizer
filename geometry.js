@@ -11,6 +11,15 @@ const GEO = (() => {
   for (let k = 0; k < 6; k++) at['O' + k] = polar(RING, 90 + 60 * k);
   const nodes = Object.values(at);
 
+  // The same grid of touching circles carried on in every direction, without
+  // the 13 above. Nearest first, so drawing can stop at the screen's corner.
+  const field = [], N = 34, [ax, ay] = polar(2, 90), [bx, by] = polar(2, 30);
+  for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) {
+    const x = i * ax + j * bx, y = i * ay + j * by;
+    if (Math.hypot(x, y) < N * Math.sqrt(3) && !nodes.some(n => Math.hypot(n[0] - x, n[1] - y) < 0.01)) field.push([x, y]);
+  }
+  field.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+
   const links = []; // every centre joined to every other: 78 lines
   for (let i = 0; i < 13; i++) for (let j = i + 1; j < 13; j++) links.push([i, j]);
 
@@ -82,5 +91,5 @@ const GEO = (() => {
     s.apothem = k === 'dodeca' ? 2 : Math.sqrt(12) * half;
     s.radius = k === 'dodeca' ? Math.sqrt(4.48) : RING * half;
   }
-  return { RING, nodes, links, solids };
+  return { RING, nodes, field, links, solids };
 })();

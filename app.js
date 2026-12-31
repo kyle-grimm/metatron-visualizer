@@ -9,7 +9,7 @@ const STEPS = 16; // quarter notes
 /* ---------- parameters ---------- */
 const DEFAULTS = {
   bpm: 100, timing: 'step', fadeIn: 0.15, fadeOut: 1.5, solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
-  circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
+  circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08, field: 0.22,
   lineSpeed: 0.07, lineDepth: 0.7,
   haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
@@ -60,7 +60,8 @@ const CONTROLS = [
     ['circleSpeed', 'LFO speed', 0, 3, 0.01, v => v.toFixed(2) + ' Hz'],
     ['spread', 'Wave spread', 0, 2, 0.01, v => v.toFixed(2)],
     ['circleDepth', 'Fade depth', 0, 1, 0.01, pct],
-    ['fill', 'Fill', 0, 0.5, 0.01, pct] ] },
+    ['fill', 'Fill', 0, 0.5, 0.01, pct],
+    ['field', 'Background', 0, 1, 0.01, pct] ] },
   { title: 'Connecting lines', items: [
     ['lineSpeed', 'LFO speed', 0, 2, 0.01, v => v.toFixed(2) + ' Hz'],
     ['lineDepth', 'Fade depth', 0, 1, 0.01, pct] ] },
@@ -359,7 +360,8 @@ const ringProgram = inkProgram(`
 
 ringProgram.setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // so the faint fill sits evenly on the gradient
 ringProgram.setBlendEquation(gl.FUNC_ADD, gl.FUNC_ADD);
-const rings = batch(GEO.nodes.length, { iRing: 3, iStyle: 2, iColor: 3 }, ringProgram);
+const ringBatch = count => batch(count, { iRing: 3, iStyle: 2, iColor: 3 }, ringProgram);
+const rings = ringBatch(GEO.nodes.length), field = ringBatch(GEO.field.length);
 
 /* Light comes from the upper left, in front of the figure. */
 const LIGHT = `
@@ -555,22 +557,38 @@ function draw() {
     for (const e of s.back) put(edges[key], ...e, st, hidden, hidden);
   }
 
-  const cs = style('circles', px), R = rings.data;
-  GEO.nodes.forEach(([x, y], i) => {
+  const cs = style('circles', px);
+  const ring = (batch, x, y, w, alpha) => {
+    const { iRing, iStyle, iColor } = batch.data, n = batch.n++;
+    iRing.set([X(x, y), Y(x, y), S], n * 3);
+    iStyle.set([w, alpha], n * 2);
+    iColor.set(cs.rgb, n * 3);
+  };
+  GEO.nodes.forEach(([x, y]) => {
     const a = wave(clock.circle, x / GEO.RING, y / GEO.RING, P.circleDepth);
     level.circles += a / GEO.nodes.length;
-    R.iRing.set([X(x, y), Y(x, y), S], i * 3);
-    R.iStyle.set([cs.w, cs.on ? a * cs.a : 0], i * 2);
-    R.iColor.set(cs.rgb, i * 3);
+    ring(rings, x, y, cs.w, cs.on ? a * cs.a : 0);
   });
+  // Background circles: the same wave, carried on past the figure.
+  if (cs.on && P.field) {
+    const reach = Math.hypot(W, H) / 2 / S + 1, edge = S + cs.w;
+    for (const [x, y] of GEO.field) {
+      if (Math.hypot(x, y) > reach) break;
+      if (Math.abs(X(x, y)) > W / 2 + edge || Math.abs(Y(x, y)) > H / 2 + edge) continue;
+      ring(field, x, y, P.width * px, P.field * wave(clock.circle, x / GEO.RING, y / GEO.RING, P.circleDepth));
+    }
+  }
 
   for (const p of [strokeProgram, ringProgram]) {
     const u = p.uniforms;
     u.uRes.value = [W, H]; u.uGlow.value = P.glow; u.uPx.value = px; u.uFill.value = P.fill;
   }
-  const show = b => { b.flush(); b.n = 0; render(b.mesh, sceneT); };
+  const show = b => {
+    if (b.n) { b.mesh.geometry.instancedCount = b.n; b.flush(); render(b.mesh, sceneT); }
+    b.n = 0;
+  };
   runPass(backdrop, sceneT, { uRes: [W, H], uLight: P.light });
-  show(web); show(rings);
+  show(field); show(web); show(rings);
   // Solids stack from 4 faces up to 20, each frosting everything below it.
   for (const [key, s] of SOLIDS) {
     if (P.elements[key].on && level[key] > 0.004 && (P.haze || P.shade || P.opacityDepth)) {
