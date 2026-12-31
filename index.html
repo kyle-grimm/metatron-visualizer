@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0e12">
+<meta name="description" content="Metatron's Cube visualizer: circles breathe in waves, Platonic solids fade in time with their face counts.">
+<title>Metatron Visualizer</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23a77bff' stroke-width='2'><path d='M16 3l11.3 6.5v13L16 29 4.7 22.5v-13zM16 16V3M16 16l11.3 6.5M16 16L4.7 22.5'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage"><canvas id="view" aria-label="Animated Metatron's Cube"></canvas><p id="error" hidden></p></main>
+<button id="toggle" aria-controls="panel" aria-expanded="true" title="Show / hide controls (H)">Hide controls</button>
+<aside id="panel" aria-label="Controls"></aside>
+<script src="vendor/ogl.min.js"></script>
+<script src="geometry.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
