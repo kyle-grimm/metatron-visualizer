@@ -23,6 +23,8 @@ const DEFAULTS = {
     dodeca: '0010000000000010',
     icosa:  '0000000010000000',
   },
+  // Steps each row plays before looping; shorter rows drift against the others.
+  lengths: Object.fromEntries(SOLIDS.map(([k]) => [k, STEPS])),
   elements: {
     circles: { on: true, accent: false, color: '#e6e8f5' },
     lines:   { on: true, accent: false, color: '#7c82a0' },
@@ -89,6 +91,10 @@ function load(src) {
   }
   for (const k in P.steps)
     if (src.steps && /^[01]{16}$/.test(src.steps[k])) P.steps[k] = src.steps[k];
+  for (const k in P.lengths) {
+    const n = src.lengths && src.lengths[k];
+    if (Number.isInteger(n) && n >= 1 && n <= STEPS) P.lengths[k] = n;
+  }
   for (const k in P.elements) {
     const e = src.elements && src.elements[k];
     if (!e) continue;
@@ -99,8 +105,12 @@ function load(src) {
 }
 try { load(JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* no saved settings */ }
 let saveTimer;
-const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => {
-  try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { /* storage blocked */ } }, 200); };
+function saveNow() {
+  clearTimeout(saveTimer);
+  try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { /* storage blocked */ }
+}
+const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { saveTimer = 0; saveNow(); }, 200); };
+addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
 
 /* ---------- clock: phases accumulate, so changing a speed never jumps ---------- */
 const clock = { beat: 0, opacity: 0, circle: 0, line: 0, angle: 0, playing: true };
@@ -148,40 +158,63 @@ function elementRow(key) {
     color.value = e().color; bar.style.background = e().color;
     acc.ariaPressed = String(e().accent); on.ariaPressed = String(e().on);
     row.classList.toggle('off', !e().on);
-    if (s) note.textContent = P.timing === 'step' ? P.steps[key].replaceAll('0', '').length + ' of 16' : s.faces + ' beats';
+    if (s) note.textContent = P.timing === 'step' ? P.steps[key].slice(0, P.lengths[key]).replaceAll('0', '').length + ' of ' + P.lengths[key] : s.faces + ' beats';
   });
   return row;
 }
 /* ---------- step sequencer: a row per shape, a column per quarter note ---------- */
-const columns = Array.from({ length: STEPS }, () => []);
+const rows = {}; // step buttons of each shape
 function setStep(key, i, on) {
   P.steps[key] = P.steps[key].slice(0, i) + (on ? '1' : '0') + P.steps[key].slice(i + 1);
   P.timing = 'step'; // editing the pattern switches the sequencer on
   sync();
 }
+// Cut the loop at step i, or if i is already cut, bring steps back up to it.
+function cutAt(key, i) {
+  const n = i < P.lengths[key] ? i : i + 1;
+  if (n < 1) return; // a row keeps at least one step
+  P.lengths[key] = n;
+  P.timing = 'step';
+  sync();
+}
 function sequencer() {
   const grid = h('div', { className: 'seq' });
+  let last = { time: 0 }; // previous press, to spot double-clicks and double-taps
   let paint = null; // while dragging: the value being painted, and its row
   for (const [key, s] of SOLIDS) {
-    const dot = h('i'), cells = [];
+    const dot = h('i'), cells = rows[key] = [];
     const row = h('div', { className: 'steps', role: 'group', ariaLabel: s.name + ' steps' });
     for (let i = 0; i < STEPS; i++) {
-      const c = h('button', { className: 'step', ariaLabel: s.name + ', step ' + (i + 1), tabIndex: i ? -1 : 0 });
-      const flip = () => setStep(key, i, P.steps[key][i] !== '1');
+      const c = h('button', { className: 'step', tabIndex: i ? -1 : 0 });
+      const flip = () => { if (i < P.lengths[key]) setStep(key, i, P.steps[key][i] !== '1'); };
+      const press = () => { // true if it was a single press
+        const now = performance.now();
+        if (last.cell === c && now - last.time < 400) {
+          P.steps[key] = last.steps; // undo the first press
+          last = { time: 0 };
+          cutAt(key, i);
+          return false;
+        }
+        last = { cell: c, time: now, steps: P.steps[key] };
+        flip();
+        return true;
+      };
       c.onpointerdown = e => {
         if (e.pointerType === 'touch' || e.button) return; // touch taps arrive as clicks, so swipes still scroll
-        e.preventDefault(); flip(); paint = { key, on: P.steps[key][i] === '1' };
+        e.preventDefault();
+        paint = press() && i < P.lengths[key] ? { key, on: P.steps[key][i] === '1' } : null;
       };
       c.onpointerenter = e => {
         if (paint && !(e.buttons & 1)) paint = null;
-        if (paint && paint.key === key && (P.steps[key][i] === '1') !== paint.on) setStep(key, i, paint.on);
+        if (paint && paint.key === key && i < P.lengths[key] && (P.steps[key][i] === '1') !== paint.on) setStep(key, i, paint.on);
       };
-      c.onclick = e => { if (!e.detail || e.pointerType === 'touch') flip(); };
+      c.onclick = e => { if (e.pointerType === 'touch') press(); else if (!e.detail) flip(); };
       c.onkeydown = e => {
+        if (e.key === 'Delete' || e.key === 'x') cutAt(key, i);
         const to = { ArrowLeft: i - 1, ArrowRight: i + 1 }[e.key];
         if (cells[to]) { e.preventDefault(); cells[to].focus(); }
       };
-      cells.push(c); columns[i].push(c);
+      cells.push(c);
     }
     row.append(...cells);
     grid.append(h('div', { className: 'track' }, h('span', {}, dot, s.name), row));
@@ -189,29 +222,41 @@ function sequencer() {
       const color = P.elements[key].color;
       dot.style.background = color; row.style.setProperty('--c', color);
       row.parentNode.classList.toggle('off', !P.elements[key].on);
-      cells.forEach((c, i) => { c.ariaPressed = String(P.steps[key][i] === '1'); });
+      cells.forEach((c, i) => {
+        const cut = i >= P.lengths[key];
+        c.classList.toggle('cut', cut);
+        c.ariaPressed = String(!cut && P.steps[key][i] === '1');
+        c.ariaLabel = s.name + ', step ' + (i + 1) + (cut ? ', removed' : '');
+      });
     });
   }
   addEventListener('pointerup', () => { paint = null; });
   const power = h('button', { textContent: 'On' });
   power.onclick = () => { P.timing = P.timing === 'step' ? 'poly' : 'step'; sync(); };
-  const all = f => { for (const k in P.steps) P.steps[k] = f(k); P.timing = 'step'; sync(); };
-  const clear = h('button', { textContent: 'Clear' }); clear.onclick = () => all(() => '0'.repeat(STEPS));
+  const all = (f, fullLength) => {
+    for (const k in P.steps) { P.steps[k] = f(k); if (fullLength) P.lengths[k] = STEPS; }
+    P.timing = 'step'; sync();
+  };
+  const clear = h('button', { textContent: 'Clear' }); clear.onclick = () => all(() => '0'.repeat(STEPS), true);
   const random = h('button', { textContent: 'Random' });
   random.onclick = () => all(() => Array.from({ length: STEPS }, () => Math.random() < 0.2 ? '1' : '0').join(''));
-  const preset = h('button', { textContent: 'Default' }); preset.onclick = () => all(k => DEFAULTS.steps[k]);
+  const preset = h('button', { textContent: 'Default' }); preset.onclick = () => all(k => DEFAULTS.steps[k], true);
   refresh.push(() => {
     const on = P.timing === 'step';
     power.ariaPressed = String(on); power.textContent = on ? 'On' : 'Off'; grid.classList.toggle('idle', !on);
   });
-  return [grid, h('div', { className: 'bar' }, power, preset, random, clear)];
+  const hint = h('p', { className: 'hint', textContent: 'Double-click a step to end that row there (×), so it loops sooner. Double-click an × to bring it back.' });
+  return [hint, grid, h('div', { className: 'bar' }, power, preset, random, clear)];
 }
-let shownStep = -1;
+const shown = {};
 function showStep() {
-  const now = P.timing === 'step' ? Math.floor(clock.beat) % STEPS : -1;
-  if (now === shownStep) return;
-  for (const [i, on] of [[shownStep, false], [now, true]]) columns[i]?.forEach(c => c.classList.toggle('now', on));
-  shownStep = now;
+  for (const key in rows) {
+    const now = P.timing === 'step' ? Math.floor(clock.beat) % P.lengths[key] : -1;
+    if (now === shown[key]) continue;
+    rows[key][shown[key]]?.classList.remove('now');
+    rows[key][now]?.classList.add('now');
+    shown[key] = now;
+  }
 }
 
 let playBtn;
@@ -485,7 +530,7 @@ function stepLevel(key) {
   const now = Math.floor(clock.beat);
   let level = 0;
   for (let at = now; at >= 0 && clock.beat - at < P.fadeIn + P.fadeOut; at--) {
-    if (P.steps[key][at % STEPS] !== '1') continue;
+    if (P.steps[key][at % P.lengths[key]] !== '1') continue;
     const t = clock.beat - at;
     level = Math.max(level, t < P.fadeIn ? 0.5 - 0.5 * Math.cos(Math.PI * t / P.fadeIn)
       : Math.pow(0.5 + 0.5 * Math.cos(Math.PI * (t - P.fadeIn) / P.fadeOut), P.solidSharp));
