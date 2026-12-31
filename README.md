@@ -17,7 +17,7 @@ Each solid's body also swings between frosted glass and nearly opaque, 1.5 times
 
 ## Keys
 
-Space: play / pause. T: tap tempo. R: restart. H: hide controls. F: fullscreen. Double-click a slider to reset it.
+Space: play / pause. T: tap tempo. R: restart. F: fullscreen, visuals only. H: show or hide the controls. Double-click a slider to reset it.
 
 ## Code
 

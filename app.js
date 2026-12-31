@@ -263,10 +263,24 @@ let playBtn;
 function setPlaying(v) {
   clock.playing = v; playBtn.textContent = v ? 'Pause' : 'Play';
 }
-function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen?.().catch(() => {});
+// Fullscreen shows the visuals alone. Where the browser has no fullscreen for
+// pages (iPhone), or refuses it, the visuals fill the window instead.
+let full = false;
+function setFull(on) {
+  full = on;
+  togglePanel(on);
+  $('#fullscreen').textContent = on ? 'Exit fullscreen' : 'Fullscreen';
 }
+function toggleFullscreen() {
+  if (full) {
+    if (document.fullscreenElement) document.exitFullscreen(); // the event below does the rest
+    else setFull(false);
+  } else {
+    setFull(true);
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); }); // also Esc
 let taps = [];
 function tap() {
   const now = performance.now();
@@ -292,10 +306,9 @@ for (const s of CONTROLS) {
   $('#panel').append(sec);
 }
 {
-  const full = h('button', { textContent: 'Fullscreen', title: 'F' }); full.onclick = toggleFullscreen;
   const reset = h('button', { textContent: 'Reset settings' });
   reset.onclick = () => { Object.assign(P, clone(DEFAULTS)); sync(); };
-  $('#panel').append(h('div', { className: 'bar' }, full, reset));
+  $('#panel').append(h('div', { className: 'bar' }, reset));
 }
 function rewind() { clock.beat = clock.opacity = clock.circle = clock.line = clock.angle = 0; }
 function sync() { refresh.forEach(f => f()); save(); }
@@ -303,10 +316,8 @@ refresh.forEach(f => f());
 
 function togglePanel(closed = !document.body.classList.contains('closed')) {
   document.body.classList.toggle('closed', closed);
-  $('#toggle').textContent = closed ? 'Show controls' : 'Hide controls';
-  $('#toggle').ariaExpanded = String(!closed);
 }
-$('#toggle').onclick = () => togglePanel();
+$('#fullscreen').onclick = toggleFullscreen;
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.matches('select')) return;
   const k = e.key.toLowerCase();
