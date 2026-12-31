@@ -4,19 +4,21 @@ const TAU = Math.PI * 2, $ = s => document.querySelector(s);
 const SOLIDS = Object.entries(GEO.solids);
 const FACE_COUNTS = [...new Set(SOLIDS.map(([, s]) => s.faces))]; // 4, 6, 8, 12, 20
 const BEATS_TOTAL = FACE_COUNTS.reduce((a, b) => a + b);
-const STEPS = 16; // quarter notes
+const BAR = 16;   // quarter notes in a normal row
+const STEPS = 17; // longest row: one more, to drift against the others
 
 /* ---------- parameters ---------- */
 const DEFAULTS = {
+  rev: 3, // version of saved settings, see load()
   bpm: 100, timing: 'step', fadeIn: 0.15, fadeOut: 1.5, solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08, backdrop: 0.06,
   lineSpeed: 0.07, lineDepth: 0.7,
   haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
   steps: {
-    tetra:  '1000100010001000',
+    tetra:  '0010001000100010',
     tetraS: '0010001000100010',
-    cube:   '1000001000001000',
+    cube:   '0010000010000010',
     cubeS:  '0001000001000001',
     octa:   '0000100000001000',
     octaS:  '1000000010000000',
@@ -24,7 +26,7 @@ const DEFAULTS = {
     icosa:  '0000000010000000',
   },
   // Steps each row plays before looping; shorter rows drift against the others.
-  lengths: Object.fromEntries(SOLIDS.map(([k]) => [k, STEPS])),
+  lengths: { tetra: 17, tetraS: BAR, cube: 17, cubeS: BAR, octa: 17, octaS: BAR, dodeca: BAR, icosa: BAR },
   elements: {
     circles: { on: true, accent: false, color: '#e6e8f5' },
     lines:   { on: true, accent: false, color: '#7c82a0' },
@@ -40,6 +42,7 @@ const DEFAULTS = {
 };
 const KEY = 'metatron-visualizer-v1';
 const clone = o => JSON.parse(JSON.stringify(o));
+for (const k in DEFAULTS.steps) DEFAULTS.steps[k] = DEFAULTS.steps[k].padEnd(STEPS, '0');
 const P = clone(DEFAULTS);
 
 const pct = v => Math.round(v * 100) + '%';
@@ -90,10 +93,28 @@ function load(src) {
     else if (Number.isFinite(v)) P[k] = Math.min(b, Math.max(a, v));
   }
   for (const k in P.steps)
-    if (src.steps && /^[01]{16}$/.test(src.steps[k])) P.steps[k] = src.steps[k];
+    if (src.steps && /^[01]{16,17}$/.test(src.steps[k])) P.steps[k] = src.steps[k].padEnd(STEPS, '0');
   for (const k in P.lengths) {
     const n = src.lengths && src.lengths[k];
     if (Number.isInteger(n) && n >= 1 && n <= STEPS) P.lengths[k] = n;
+    else if (src.steps) P.lengths[k] = BAR; // saved before rows had lengths
+  }
+  // Patterns saved before rev 2: move Star tetra and Cube two beats later, once.
+  if (src.steps && !(src.rev >= 2))
+    for (const k of ['tetra', 'cube']) {
+      if (!/^[01]{16,17}$/.test(src.steps[k])) continue; // not from the save
+      const n = P.lengths[k], loop = P.steps[k].slice(0, n), cut = n - 2 % n;
+      P.steps[k] = loop.slice(cut) + loop.slice(0, cut) + P.steps[k].slice(n);
+    }
+  // Before rev 3: these three rows gain a silent beat, and Icosahedron plays all 16.
+  if (src.steps && !(src.rev >= 3)) {
+    for (const k of ['tetra', 'cube', 'octa']) {
+      const n = P.lengths[k];
+      if (n >= STEPS) continue;
+      P.steps[k] = P.steps[k].slice(0, n) + '0' + P.steps[k].slice(n + 1);
+      P.lengths[k] = n + 1;
+    }
+    P.lengths.icosa = BAR;
   }
   for (const k in P.elements) {
     const e = src.elements && src.elements[k];
@@ -233,14 +254,14 @@ function sequencer() {
   addEventListener('pointerup', () => { paint = null; });
   const power = h('button', { textContent: 'On' });
   power.onclick = () => { P.timing = P.timing === 'step' ? 'poly' : 'step'; sync(); };
-  const all = (f, fullLength) => {
-    for (const k in P.steps) { P.steps[k] = f(k); if (fullLength) P.lengths[k] = STEPS; }
+  const all = (f, length) => {
+    for (const k in P.steps) { P.steps[k] = f(k); if (length) P.lengths[k] = length(k); }
     P.timing = 'step'; sync();
   };
-  const clear = h('button', { textContent: 'Clear' }); clear.onclick = () => all(() => '0'.repeat(STEPS), true);
+  const clear = h('button', { textContent: 'Clear' }); clear.onclick = () => all(() => '0'.repeat(STEPS), () => BAR);
   const random = h('button', { textContent: 'Random' });
   random.onclick = () => all(() => Array.from({ length: STEPS }, () => Math.random() < 0.2 ? '1' : '0').join(''));
-  const preset = h('button', { textContent: 'Default' }); preset.onclick = () => all(k => DEFAULTS.steps[k], true);
+  const preset = h('button', { textContent: 'Default' }); preset.onclick = () => all(k => DEFAULTS.steps[k], k => DEFAULTS.lengths[k]);
   refresh.push(() => {
     const on = P.timing === 'step';
     power.ariaPressed = String(on); power.textContent = on ? 'On' : 'Off'; grid.classList.toggle('idle', !on);
