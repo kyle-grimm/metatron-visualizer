@@ -6,7 +6,7 @@ const BEATS_TOTAL = SOLIDS.reduce((n, [, s]) => n + s.faces, 0);
 
 /* ---------- parameters ---------- */
 const DEFAULTS = {
-  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1,
+  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
   lineSpeed: 0.07, lineDepth: 0.7,
   haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
@@ -32,7 +32,9 @@ const CONTROLS = [
   { title: 'Platonic solids', items: [
     ['solidMode', 'Timing', { poly: 'Together (polyrhythm)', seq: 'One at a time' }],
     ['solidSharp', 'Fade shape', 0.3, 6, 0.1, v => v.toFixed(1)],
-    ['solidDepth', 'Fade depth', 0, 1, 0.01, pct] ] },
+    ['solidDepth', 'Fade depth', 0, 1, 0.01, pct],
+    ['opacitySpeed', 'Opacity LFO', 0, 6, 0.05, v => v.toFixed(2) + '×'],
+    ['opacityDepth', 'Opacity depth', 0, 1, 0.01, pct] ] },
   { title: 'Circle waves', items: [
     ['wave', 'Direction', { out: 'Outward', in: 'Inward', sweep: 'Sweep across', spiral: 'Spiral', scatter: 'Scatter' }],
     ['shape', 'LFO shape', { sine: 'Sine', tri: 'Triangle', pulse: 'Pulse and decay' }],
@@ -80,7 +82,7 @@ const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => {
   try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { /* storage blocked */ } }, 200); };
 
 /* ---------- clock: phases accumulate, so changing a speed never jumps ---------- */
-const clock = { beat: 0, circle: 0, line: 0, angle: 0, playing: true };
+const clock = { beat: 0, opacity: 0, circle: 0, line: 0, angle: 0, playing: true };
 
 /* ---------- sidebar ---------- */
 const refresh = [], meters = {};
@@ -164,7 +166,7 @@ for (const s of CONTROLS) {
   reset.onclick = () => { Object.assign(P, clone(DEFAULTS)); sync(); };
   $('#panel').append(h('div', { className: 'bar' }, full, reset));
 }
-function rewind() { clock.beat = clock.circle = clock.line = clock.angle = 0; }
+function rewind() { clock.beat = clock.opacity = clock.circle = clock.line = clock.angle = 0; }
 function sync() { refresh.forEach(f => f()); save(); }
 refresh.forEach(f => f());
 
@@ -299,7 +301,7 @@ const shrink = pass(`uniform sampler2D tMap; uniform vec2 uStep; // 4x4 average
 const smear = pass(`uniform sampler2D tMap; uniform vec2 uStep; // Gaussian, one direction
   void main() {
     vec4 sum = vec4(0); float total = 0.;
-    for (int i = -8; i <= 8; i++) { float x = float(i), w = exp(-x * x / 20.); sum += w * texture(tMap, vUv + uStep * x); total += w; }
+    for (int i = -4; i <= 4; i++) { float x = float(i), w = exp(-x * x / 5.); sum += w * texture(tMap, vUv + uStep * x); total += w; }
     o = sum / total;
   }`, { tMap: null, uStep: [0, 0] });
 const present = pass(`uniform sampler2D tMap;
@@ -319,14 +321,15 @@ const glass = program(LIGHT + `
     vUv = p * .5 + .5; gl_Position = vec4(p, 0, 1);
   }`, LIGHT + `
   in float vLit; in vec2 vUv; uniform sampler2D tBlur; uniform vec2 uRes;
-  uniform vec3 uColor; uniform float uLevel, uHaze, uShade; out vec4 o;
+  uniform vec3 uColor; uniform float uLevel, uHaze, uShade, uOpacity; out vec4 o;
   void main() {
     float near = falloff(vUv, uRes.x / uRes.y), lit = max(vLit, 0.);
     float dark = 1. - uShade * .8 * smoothstep(.55, -.35, vLit);   // faces turned away from the light
     vec3 tint = mix(uColor, vec3(1), .25) * uShade * lit * lit * (.08 + .5 * near * uLight);
     vec3 frost = texture(tBlur, vUv).rgb * uHaze * dark + tint;
-    o = vec4(frost, 1. - (1. - uHaze) * dark) * uLevel;
-  }`, { tBlur: null, uRes: [1, 1], uTurn: [1, 0], uColor: [1, 1, 1], uLevel: 0, uHaze: 0, uShade: 0, uLight: 0 });
+    vec3 body = uColor * dark * mix(.4, .07 + .8 * lit * mix(.5, 1., near), uShade);
+    o = mix(vec4(frost, 1. - (1. - uHaze) * dark), vec4(body, 1), uOpacity) * uLevel;
+  }`, { tBlur: null, uRes: [1, 1], uTurn: [1, 0], uColor: [1, 1, 1], uLevel: 0, uHaze: 0, uShade: 0, uOpacity: 0, uLight: 0 });
 glass.setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 glass.setBlendEquation(gl.FUNC_ADD, gl.FUNC_ADD);
 const panes = Object.fromEntries(SOLIDS.map(([key, s]) => {
@@ -339,9 +342,12 @@ const panes = Object.fromEntries(SOLIDS.map(([key, s]) => {
 }));
 
 // Offscreen pictures: the scene, and two quarter-size ones for blurring.
-const deep = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+// More than 8 bits per channel, so the dark gradient stays smooth. The packed
+// format is as small as plain RGBA and much quicker than 16-bit floats.
+const packed = gl.getExtension('EXT_color_buffer_float'), half = !packed && gl.getExtension('EXT_color_buffer_half_float');
 const target = () => new OGL.RenderTarget(gl, { width: 4, height: 4, depth: false, minFilter: gl.LINEAR, magFilter: gl.LINEAR,
-  ...(deep && { type: gl.HALF_FLOAT, format: gl.RGBA, internalFormat: gl.RGBA16F }) });
+  ...(packed && { type: gl.UNSIGNED_INT_10F_11F_11F_REV, format: gl.RGB, internalFormat: gl.R11F_G11F_B10F }),
+  ...(half && { type: gl.HALF_FLOAT, format: gl.RGBA, internalFormat: gl.RGBA16F }) });
 const sceneT = target(), blurA = target(), blurB = target();
 const render = (mesh, to) => renderer.render({ scene: mesh, target: to, clear: false });
 function runPass(mesh, to, uniforms) {
@@ -349,7 +355,7 @@ function runPass(mesh, to, uniforms) {
   render(mesh, to);
 }
 function blurScene(px) {
-  const w = blurA.width, h = blurA.height, r = P.blur * 2 * px / 2; // sample spacing, quarter-size px
+  const w = blurA.width, h = blurA.height, r = P.blur * 2 * px; // sample spacing, quarter-size px
   runPass(shrink, blurA, { tMap: sceneT.texture, uStep: [1 / sceneT.width, 1 / sceneT.height] });
   runPass(smear, blurB, { tMap: blurA.texture, uStep: [r / w, 0] });
   runPass(smear, blurA, { tMap: blurB.texture, uStep: [0, r / h] });
@@ -397,6 +403,10 @@ function solidLevels() {
   return out;
 }
 
+// How solid each body is: 0 = frosted glass, 1 = opaque. One swing lasts the
+// solid's own N beats, divided by the Opacity LFO speed.
+const opacity = s => P.opacityDepth * (0.5 - 0.5 * Math.cos(TAU * clock.opacity / s.faces));
+
 const BACK = 0.3; // strength of a solid's hidden edges
 const rgbCache = {};
 const rgb = hex => rgbCache[hex] ||= [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -431,9 +441,9 @@ function draw() {
 
   const levels = solidLevels();
   for (const [key, s] of SOLIDS) {
-    const l = level[key] = levels[key].level, st = style(key, px);
+    const l = level[key] = levels[key].level, st = style(key, px), hidden = l * BACK * (1 - opacity(s));
     for (const e of s.front) put(edges[key], ...e, st, l, l);
-    for (const e of s.back) put(edges[key], ...e, st, l * BACK, l * BACK);
+    for (const e of s.back) put(edges[key], ...e, st, hidden, hidden);
   }
 
   const cs = style('circles', px), R = rings.data;
@@ -454,12 +464,12 @@ function draw() {
   show(web); show(rings);
   // Solids stack from 4 faces up to 20, each frosting everything below it.
   for (const [key, s] of SOLIDS) {
-    if (P.elements[key].on && level[key] > 0.002 && (P.haze || P.shade)) {
+    if (P.elements[key].on && level[key] > 0.004 && (P.haze || P.shade || P.opacityDepth)) {
       if (P.haze) blurScene(px);
       // Reach the outside of the stroke, so shared edges below are frosted too.
       const grow = 1 + (style(key, px).w / 2 + px) / (s.apothem * S);
       runPass(panes[key], sceneT, { tBlur: blurA.texture, uRes: [W, H], uTurn: [ca * grow, sa * grow], uColor: rgb(P.elements[key].color),
-        uLevel: level[key], uHaze: P.haze, uShade: P.shade, uLight: P.light });
+        uLevel: level[key], uHaze: P.haze, uShade: P.shade, uOpacity: opacity(s), uLight: P.light });
     }
     show(edges[key]);
   }
@@ -474,6 +484,7 @@ function frame(now) {
   if (clock.playing) {
     const beats = dt * P.bpm / 60;
     clock.beat += beats;
+    clock.opacity += beats * P.opacitySpeed;
     clock.circle += P.circleSync === 'free' ? dt * P.circleSpeed : beats / +P.circleSync;
     clock.line += dt * P.lineSpeed;
     clock.angle += dt * P.spin * Math.PI / 180;
