@@ -6,7 +6,7 @@ const BEATS_TOTAL = SOLIDS.reduce((n, [, s]) => n + s.faces, 0);
 
 /* ---------- parameters ---------- */
 const DEFAULTS = {
-  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1, swing: 40,
+  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1, swing3d: 0,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
   lineSpeed: 0.07, lineDepth: 0.7,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
@@ -32,7 +32,7 @@ const CONTROLS = [
     ['solidMode', 'Timing', { poly: 'Together (polyrhythm)', seq: 'One at a time' }],
     ['solidSharp', 'Fade shape', 0.3, 6, 0.1, v => v.toFixed(1)],
     ['solidDepth', 'Fade depth', 0, 1, 0.01, pct],
-    ['swing', '3D swing', 0, 180, 1, v => v + '°'] ] },
+    ['swing3d', '3D swing', 0, 180, 1, v => v + '°'] ] },
   { title: 'Circle waves', items: [
     ['wave', 'Direction', { out: 'Outward', in: 'Inward', sweep: 'Sweep across', spiral: 'Spiral', scatter: 'Scatter' }],
     ['shape', 'LFO shape', { sine: 'Sine', tri: 'Triangle', pulse: 'Pulse and decay' }],
@@ -333,8 +333,8 @@ function draw() {
   for (const [key, s] of SOLIDS) {
     const { level: l, p } = levels[key], st = style(key, px);
     level[key] = l;
-    // Swings away in 3D between peaks and locks onto the figure at each peak.
-    const ang = P.swing * Math.PI / 180 * Math.pow(Math.sin(TAU * p), 3), c = Math.cos(ang), q = Math.sin(ang);
+    // Optional 3D swing between peaks (off by default); always aligned at each peak.
+    const ang = P.swing3d * Math.PI / 180 * Math.pow(Math.sin(TAU * p), 3), c = Math.cos(ang), q = Math.sin(ang);
     const ux = 0.8, uy = 0.6; // swing axis, in the screen plane
     const v = s.pts.map(([x, y, z]) => {
       const d = (ux * x + uy * y) * (1 - c);
