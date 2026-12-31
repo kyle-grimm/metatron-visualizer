@@ -7,7 +7,9 @@ Metatron's Cube in the browser. The 13 circles fade in waves, and the five Plato
 
 ## Timing
 
-At the default 100 BPM each solid peaks once every N beats, where N is its number of faces: tetrahedron 4, cube 6, octahedron 8, dodecahedron 12, icosahedron 20. All five peak together every 120 beats (72 seconds). "One at a time" gives each solid the stage for N beats instead.
+The step sequencer loops 16 quarter notes (four bars of 4/4). Each shape has its own row, and nested copies count as separate shapes: star tetrahedron, small tetrahedron, cube, small cube, octahedron, small octahedron, dodecahedron and icosahedron. A lit step fades the shape in on that beat, then out (Fade in and Fade out, in beats). Click or drag to paint steps.
+
+Timing can also follow face counts instead. "Together" peaks each solid every N beats, where N is its number of faces: 4, 6, 8, 12, 20. "One at a time" gives each solid the stage for N beats.
 
 Each solid's body also swings between frosted glass and nearly opaque, 1.5 times per N beats by default (Opacity LFO and Opacity depth).
 

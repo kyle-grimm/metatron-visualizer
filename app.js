@@ -2,21 +2,36 @@
 'use strict';
 const TAU = Math.PI * 2, $ = s => document.querySelector(s);
 const SOLIDS = Object.entries(GEO.solids);
-const BEATS_TOTAL = SOLIDS.reduce((n, [, s]) => n + s.faces, 0);
+const FACE_COUNTS = [...new Set(SOLIDS.map(([, s]) => s.faces))]; // 4, 6, 8, 12, 20
+const BEATS_TOTAL = FACE_COUNTS.reduce((a, b) => a + b);
+const STEPS = 16; // quarter notes
 
 /* ---------- parameters ---------- */
 const DEFAULTS = {
-  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
+  bpm: 100, timing: 'step', fadeIn: 0.15, fadeOut: 1.5, solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
   lineSpeed: 0.07, lineDepth: 0.7,
   haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
+  steps: {
+    tetra:  '1000100010001000',
+    tetraS: '0010001000100010',
+    cube:   '1000001000001000',
+    cubeS:  '0001000001000001',
+    octa:   '0000100000001000',
+    octaS:  '1000000010000000',
+    dodeca: '0010000000000010',
+    icosa:  '0000000010000000',
+  },
   elements: {
     circles: { on: true, accent: false, color: '#e6e8f5' },
     lines:   { on: true, accent: false, color: '#7c82a0' },
     tetra:   { on: true, accent: true, color: '#ff4d6a' },
+    tetraS:  { on: true, accent: true, color: '#ff8a3d' },
     cube:    { on: true, accent: true, color: '#2fe08a' },
+    cubeS:   { on: true, accent: true, color: '#b4f03c' },
     octa:    { on: true, accent: true, color: '#2fb8ff' },
+    octaS:   { on: true, accent: true, color: '#3df0e6' },
     dodeca:  { on: true, accent: true, color: '#a45cff' },
     icosa:   { on: true, accent: true, color: '#ffc928' },
   },
@@ -28,9 +43,12 @@ const P = clone(DEFAULTS);
 const pct = v => Math.round(v * 100) + '%';
 const CONTROLS = [
   { title: 'Tempo', items: [['bpm', 'BPM', 30, 220, 1, v => v]], tempo: true },
+  { title: 'Sequencer', sequencer: true, items: [
+    ['fadeIn', 'Fade in', 0, 2, 0.05, v => v.toFixed(2) + ' b'],
+    ['fadeOut', 'Fade out', 0.1, 8, 0.1, v => v.toFixed(1) + ' b'] ] },
   { title: 'Elements', elements: true },
   { title: 'Platonic solids', items: [
-    ['solidMode', 'Timing', { poly: 'Together (polyrhythm)', seq: 'One at a time' }],
+    ['timing', 'Timing', { step: 'Step sequencer', poly: 'By face count, together', seq: 'By face count, one at a time' }],
     ['solidSharp', 'Fade shape', 0.3, 6, 0.1, v => v.toFixed(1)],
     ['solidDepth', 'Fade depth', 0, 1, 0.01, pct],
     ['opacitySpeed', 'Opacity LFO', 0, 6, 0.05, v => v.toFixed(2) + '×'],
@@ -68,6 +86,8 @@ function load(src) {
     if (typeof a === 'object') { if (Object.hasOwn(a, v)) P[k] = String(v); }
     else if (Number.isFinite(v)) P[k] = Math.min(b, Math.max(a, v));
   }
+  for (const k in P.steps)
+    if (src.steps && /^[01]{16}$/.test(src.steps[k])) P.steps[k] = src.steps[k];
   for (const k in P.elements) {
     const e = src.elements && src.elements[k];
     if (!e) continue;
@@ -119,16 +139,80 @@ function elementRow(key) {
   const on = h('button', { textContent: 'Show', ariaLabel: 'Show ' + name });
   on.onclick = () => { e().on = !e().on; sync(); };
   const bar = meters[key] = h('i');
+  const note = h('small');
   const row = h('div', { className: 'el' }, color,
-    h('div', {}, h('div', { className: 'name' }, name, h('small', { textContent: s ? s.faces + ' beats' : '' })),
+    h('div', {}, h('div', { className: 'name' }, name, note),
       h('div', { className: 'meter' }, bar)), acc, on);
   refresh.push(() => {
     color.value = e().color; bar.style.background = e().color;
     acc.ariaPressed = String(e().accent); on.ariaPressed = String(e().on);
     row.classList.toggle('off', !e().on);
+    if (s) note.textContent = P.timing === 'step' ? P.steps[key].replaceAll('0', '').length + ' of 16' : s.faces + ' beats';
   });
   return row;
 }
+/* ---------- step sequencer: a row per shape, a column per quarter note ---------- */
+const columns = Array.from({ length: STEPS }, () => []);
+function setStep(key, i, on) {
+  P.steps[key] = P.steps[key].slice(0, i) + (on ? '1' : '0') + P.steps[key].slice(i + 1);
+  P.timing = 'step'; // editing the pattern switches the sequencer on
+  sync();
+}
+function sequencer() {
+  const grid = h('div', { className: 'seq' });
+  let paint = null; // while dragging: the value being painted, and its row
+  for (const [key, s] of SOLIDS) {
+    const dot = h('i'), cells = [];
+    const row = h('div', { className: 'steps', role: 'group', ariaLabel: s.name + ' steps' });
+    for (let i = 0; i < STEPS; i++) {
+      const c = h('button', { className: 'step', ariaLabel: s.name + ', step ' + (i + 1), tabIndex: i ? -1 : 0 });
+      const flip = () => setStep(key, i, P.steps[key][i] !== '1');
+      c.onpointerdown = e => {
+        if (e.pointerType === 'touch' || e.button) return; // touch taps arrive as clicks, so swipes still scroll
+        e.preventDefault(); flip(); paint = { key, on: P.steps[key][i] === '1' };
+      };
+      c.onpointerenter = e => {
+        if (paint && !(e.buttons & 1)) paint = null;
+        if (paint && paint.key === key && (P.steps[key][i] === '1') !== paint.on) setStep(key, i, paint.on);
+      };
+      c.onclick = e => { if (!e.detail || e.pointerType === 'touch') flip(); };
+      c.onkeydown = e => {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1 }[e.key];
+        if (cells[to]) { e.preventDefault(); cells[to].focus(); }
+      };
+      cells.push(c); columns[i].push(c);
+    }
+    row.append(...cells);
+    grid.append(h('div', { className: 'track' }, h('span', {}, dot, s.name), row));
+    refresh.push(() => {
+      const color = P.elements[key].color;
+      dot.style.background = color; row.style.setProperty('--c', color);
+      row.parentNode.classList.toggle('off', !P.elements[key].on);
+      cells.forEach((c, i) => { c.ariaPressed = String(P.steps[key][i] === '1'); });
+    });
+  }
+  addEventListener('pointerup', () => { paint = null; });
+  const power = h('button', { textContent: 'On' });
+  power.onclick = () => { P.timing = P.timing === 'step' ? 'poly' : 'step'; sync(); };
+  const all = f => { for (const k in P.steps) P.steps[k] = f(k); P.timing = 'step'; sync(); };
+  const clear = h('button', { textContent: 'Clear' }); clear.onclick = () => all(() => '0'.repeat(STEPS));
+  const random = h('button', { textContent: 'Random' });
+  random.onclick = () => all(() => Array.from({ length: STEPS }, () => Math.random() < 0.2 ? '1' : '0').join(''));
+  const preset = h('button', { textContent: 'Default' }); preset.onclick = () => all(k => DEFAULTS.steps[k]);
+  refresh.push(() => {
+    const on = P.timing === 'step';
+    power.ariaPressed = String(on); power.textContent = on ? 'On' : 'Off'; grid.classList.toggle('idle', !on);
+  });
+  return [grid, h('div', { className: 'bar' }, power, preset, random, clear)];
+}
+let shownStep = -1;
+function showStep() {
+  const now = P.timing === 'step' ? Math.floor(clock.beat) % STEPS : -1;
+  if (now === shownStep) return;
+  for (const [i, on] of [[shownStep, false], [now, true]]) columns[i]?.forEach(c => c.classList.toggle('now', on));
+  shownStep = now;
+}
+
 let playBtn;
 function setPlaying(v) {
   clock.playing = v; playBtn.textContent = v ? 'Pause' : 'Play';
@@ -150,6 +234,7 @@ function tap() {
 for (const s of CONTROLS) {
   const sec = h('section', {}, h('h2', { textContent: s.title }));
   if (s.elements) sec.append(...Object.keys(P.elements).map(elementRow));
+  if (s.sequencer) sec.append(...sequencer());
   if (s.items) sec.append(...s.items.map(control));
   if (s.tempo) {
     playBtn = h('button', { textContent: 'Pause', title: 'Space' });
@@ -354,11 +439,16 @@ function runPass(mesh, to, uniforms) {
   for (const k in uniforms) mesh.program.uniforms[k].value = uniforms[k];
   render(mesh, to);
 }
-function blurScene(px) {
+// Only the square of half-width `reach` (px) around the centre is needed.
+function blurScene(px, reach) {
   const w = blurA.width, h = blurA.height, r = P.blur * 2 * px; // sample spacing, quarter-size px
+  const m = Math.ceil(reach / 4 + 4 * r + 3), x = Math.max(0, Math.floor(w / 2 - m)), y = Math.max(0, Math.floor(h / 2 - m));
+  gl.enable(gl.SCISSOR_TEST);
+  gl.scissor(x, y, Math.min(w - x, 2 * m + 2), Math.min(h - y, 2 * m + 2));
   runPass(shrink, blurA, { tMap: sceneT.texture, uStep: [1 / sceneT.width, 1 / sceneT.height] });
   runPass(smear, blurB, { tMap: blurA.texture, uStep: [r / w, 0] });
   runPass(smear, blurA, { tMap: blurB.texture, uStep: [0, r / h] });
+  gl.disable(gl.SCISSOR_TEST);
 }
 
 function resize() {
@@ -387,17 +477,36 @@ const FIELDS = { // how late the wave reaches a point (x, y in units of the oute
 const wave = (phase, x, y, depth) =>
   1 - depth + depth * SHAPES[P.shape](fract(phase - P.spread * FIELDS[P.wave](x, y)));
 
+// Sequencer envelope: a step starts on its beat, fades in, then fades out.
+// Tails run on under later steps; the loudest one wins.
+function stepLevel(key) {
+  const now = Math.floor(clock.beat);
+  let level = 0;
+  for (let at = now; at >= 0 && clock.beat - at < P.fadeIn + P.fadeOut; at--) {
+    if (P.steps[key][at % STEPS] !== '1') continue;
+    const t = clock.beat - at;
+    level = Math.max(level, t < P.fadeIn ? 0.5 - 0.5 * Math.cos(Math.PI * t / P.fadeIn)
+      : Math.pow(0.5 + 0.5 * Math.cos(Math.PI * (t - P.fadeIn) / P.fadeOut), P.solidSharp));
+  }
+  return level;
+}
+
 // Fade level (0..1) of each solid.
-// Together: a solid with N faces peaks every N beats. One at a time: each holds
+// Step sequencer: see above. Together: a solid with N faces peaks every N beats. One at a time: each holds
 // the stage for N beats, 50 beats in all.
 function solidLevels() {
-  const out = {};
-  let start = 0; const pos = ((clock.beat % BEATS_TOTAL) + BEATS_TOTAL) % BEATS_TOTAL;
+  const out = {}, pos = ((clock.beat % BEATS_TOTAL) + BEATS_TOTAL) % BEATS_TOTAL;
   for (const [key, s] of SOLIDS) {
-    let p, active = true;
-    if (P.solidMode === 'seq') { p = (pos - start) / s.faces - 0.5; active = p >= -0.5 && p < 0.5; start += s.faces; }
-    else p = fract(clock.beat / s.faces + 0.5) - 0.5;
-    const env = active ? Math.pow(0.5 + 0.5 * Math.cos(TAU * p), P.solidSharp) : 0;
+    let env;
+    if (P.timing === 'step') env = stepLevel(key);
+    else {
+      let p = clock.beat / s.faces, active = true;
+      if (P.timing === 'seq') {
+        const start = FACE_COUNTS.filter(n => n < s.faces).reduce((a, b) => a + b, 0);
+        p = (pos - start) / s.faces - 0.5; active = p >= -0.5 && p < 0.5;
+      }
+      env = active ? Math.pow(0.5 + 0.5 * Math.cos(TAU * p), P.solidSharp) : 0;
+    }
     out[key] = { level: 1 - P.solidDepth + P.solidDepth * env };
   }
   return out;
@@ -465,17 +574,19 @@ function draw() {
   // Solids stack from 4 faces up to 20, each frosting everything below it.
   for (const [key, s] of SOLIDS) {
     if (P.elements[key].on && level[key] > 0.004 && (P.haze || P.shade || P.opacityDepth)) {
-      if (P.haze) blurScene(px);
       // Reach the outside of the stroke, so shared edges below are frosted too.
       const grow = 1 + (style(key, px).w / 2 + px) / (s.apothem * S);
+      if (P.haze) blurScene(px, s.radius * S * grow);
       runPass(panes[key], sceneT, { tBlur: blurA.texture, uRes: [W, H], uTurn: [ca * grow, sa * grow], uColor: rgb(P.elements[key].color),
         uLevel: level[key], uHaze: P.haze, uShade: P.shade, uOpacity: opacity(s), uLight: P.light });
     }
     show(edges[key]);
   }
   runPass(present, undefined, { tMap: sceneT.texture });
-  if (!document.body.classList.contains('closed'))
+  if (!document.body.classList.contains('closed')) {
+    showStep();
     for (const k in meters) meters[k].style.transform = `scaleX(${P.elements[k].on ? level[k].toFixed(3) : 0})`;
+  }
 }
 
 let last = performance.now();

@@ -1,4 +1,4 @@
-:root { --bg:#0d0e12; --panel:#16171c; --line:#2a2c35; --text:#c9ccd8; --dim:#9296a6; --accent:#a77bff; --w:330px; }
+:root { --bg:#0d0e12; --panel:#16171c; --line:#2a2c35; --text:#c9ccd8; --dim:#9296a6; --accent:#a77bff; --w:clamp(340px,32vw,440px); }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html,body { height:100%; margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui,"Segoe UI",sans-serif; overflow:hidden; }
@@ -38,7 +38,22 @@ button[aria-pressed=true] { background:var(--accent); border-color:var(--accent)
 .el.off .name { color:var(--dim); }
 .meter { height:3px; margin-top:4px; background:#2a2c35; border-radius:2px; overflow:hidden; }
 .meter i { display:block; height:100%; transform-origin:left; transform:scaleX(0); }
+.track { display:grid; grid-template-columns:98px minmax(0,1fr); gap:6px; align-items:center; margin-bottom:4px; }
+.track span { color:#fff; font-size:12px; white-space:nowrap; display:flex; align-items:center; gap:6px; }
+.track span i { width:8px; height:8px; border-radius:50%; flex:none; }
+.track.off { opacity:.4; }
+.seq.idle .steps { opacity:.45; }
+.steps { display:grid; grid-template-columns:repeat(16,minmax(0,1fr)); gap:3px; }
+.step { min-height:0; height:24px; padding:0; border-radius:3px; border-color:transparent; background:#262832; }
+.step:nth-child(8n+5), .step:nth-child(8n+6), .step:nth-child(8n+7), .step:nth-child(8n+8) { background:#343744; }
+.step:hover { border-color:#777c92; }
+.step.now { border-color:#c9ccd8; }
+.step[aria-pressed=true] { background:var(--c); border-color:var(--c); }
+.step.now[aria-pressed=true] { border-color:#fff; box-shadow:inset 0 0 0 1px #fff; }
 @media (max-width:760px) {
+  .track { margin-bottom:10px; }
+  .steps { grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px; }
+  .step { height:30px; min-height:0; }
   body { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 46dvh; }
   body.closed { grid-template-rows:minmax(0,1fr); }
   #panel { border-left:0; border-top:1px solid var(--line); padding-bottom:calc(24px + env(safe-area-inset-bottom)); }

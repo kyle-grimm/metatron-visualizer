@@ -52,23 +52,35 @@ const GEO = (() => {
   const FACES = {
     tetra: [...[1, 3, 5].map(k => face(1, ['O' + k, polar(TIP, 60 + 60 * k), polar(TIP, 120 + 60 * k)])),
       ...faces(1 / 3, 'C O0 O2, C O2 O4, C O4 O0')],
+    tetraS: faces(1 / 3, 'C I0 I2, C I2 I4, C I4 I0'),
     cube: faces(0.577, 'C O5 O0 O1, C O1 O2 O3, C O3 O4 O5'),
-    octa: [...faces(1, 'O0 O2 O4'), ...faces(1 / 3, 'O0 O1 O2, O2 O3 O4, O4 O5 O0'),
-      ...faces(1, 'I0 I2 I4'), ...faces(1 / 3, 'I0 I1 I2, I2 I3 I4, I4 I5 I0')],
+    cubeS: faces(0.577, 'C I5 I0 I1, C I1 I2 I3, C I3 I4 I5'),
+    octa: [...faces(1, 'O0 O2 O4'), ...faces(1 / 3, 'O0 O1 O2, O2 O3 O4, O4 O5 O0')],
+    octaS: [...faces(1, 'I0 I2 I4'), ...faces(1 / 3, 'I0 I1 I2, I2 I3 I4, I4 I5 I0')],
     dodeca: pentagons,
     icosa: [...faces(1, 'I1 I3 I5'), ...faces(0.745, 'I5 O0 I1, I1 O2 I3, I3 O4 I5'),
       ...faces(1 / 3, 'O0 O1 I1, O1 O2 I1, O2 O3 I3, O3 O4 I3, O4 O5 I5, O5 O0 I5')],
   };
 
   // front: full strength. back: hidden edges, drawn faintly.
+  // Listed bottom layer first. Nested copies are shapes of their own.
   const solids = {
-    tetra:  { name: 'Star tetra', faces: 4, front: [...UP, ...DOWN, ...up, ...strokes('O0-C O2-C O4-C')], back: [] },
-    cube:   { name: 'Cube', faces: 6, front: [...HEX, ...strokes('O1-C O3-C O5-C')], back: [...hex, ...strokes('O0-C O2-C O4-C')] },
-    octa:   { name: 'Octahedron', faces: 8, front: [...HEX, ...UP, ...hex, ...up], back: [...DOWN, ...down] },
+    tetra:  { name: 'Star tetra', faces: 4, front: [...UP, ...DOWN, ...strokes('O0-C O2-C O4-C')], back: [] },
+    tetraS: { name: 'Small tetra', faces: 4, front: [...up, ...strokes('I0-C I2-C I4-C')], back: [], small: true },
+    cube:   { name: 'Cube', faces: 6, front: [...HEX, ...strokes('O1-C O3-C O5-C')], back: strokes('O0-C O2-C O4-C') },
+    cubeS:  { name: 'Small cube', faces: 6, front: [...hex, ...strokes('I1-C I3-C I5-C')], back: strokes('I0-C I2-C I4-C'), small: true },
+    octa:   { name: 'Octahedron', faces: 8, front: [...HEX, ...UP], back: DOWN },
+    octaS:  { name: 'Small octa', faces: 8, front: [...hex, ...up], back: down, small: true },
     dodeca: { name: 'Dodecahedron', faces: 12, front: dodeca, back: [] },
     icosa:  { name: 'Icosahedron', faces: 20, front: [...HEX, ...UP, ...down, ...strokes('O1-I1 O3-I3 O5-I5')], back: [] },
   };
-  // apothem: distance from the centre to the outline's nearest side
-  for (const k in solids) Object.assign(solids[k], { surfaces: FACES[k], apothem: k === 'dodeca' ? 2 : Math.sqrt(12) });
+  // apothem: distance from the centre to the outline's nearest side.
+  // radius: distance to its furthest corner.
+  for (const k in solids) {
+    const s = solids[k], half = s.small ? 0.5 : 1;
+    s.surfaces = FACES[k];
+    s.apothem = k === 'dodeca' ? 2 : Math.sqrt(12) * half;
+    s.radius = k === 'dodeca' ? Math.sqrt(4.48) : RING * half;
+  }
   return { RING, nodes, links, solids };
 })();
