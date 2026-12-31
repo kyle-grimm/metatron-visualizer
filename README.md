@@ -7,7 +7,7 @@ Metatron's Cube in the browser. The 13 circles fade in waves, and the five Plato
 
 ## Timing
 
-The step sequencer loops 16 quarter notes (four bars of 4/4). By default Star tetra, Cube and Octahedron loop in 17, so they drift one beat against the rest each time around. Each shape has its own row, and nested copies count as separate shapes: star tetrahedron, small tetrahedron, cube, small cube, octahedron, small octahedron, dodecahedron and icosahedron. A lit step fades the shape in on that beat, then out (Fade in and Fade out, in beats). Click or drag to paint steps.
+The step sequencer has rows of up to 16 quarter notes (four bars of 4/4). By default each shape plays once per loop: small tetrahedron every 4 beats, small cube 6, small octahedron 8, dodecahedron 12, icosahedron 16. The large copies take one beat more: star tetrahedron 5, cube 7, octahedron 9. Each shape has its own row, and nested copies count as separate shapes: star tetrahedron, small tetrahedron, cube, small cube, octahedron, small octahedron, dodecahedron and icosahedron. A lit step fades the shape in on that beat, then out (Fade in and Fade out, in beats). Click or drag to paint steps.
 
 Double-click a step to end its row there: that step and the ones after it show × and the row loops early, so rows of different lengths make polyrhythms. Double-click an × to bring steps back up to it. With the keyboard, use the arrow keys and Delete.
 
