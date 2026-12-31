@@ -22,16 +22,18 @@ const GEO = (() => {
   const HEX = loop('O0 O1 O2 O3 O4 O5'), hex = loop('I0 I1 I2 I3 I4 I5');
   const UP = loop('O0 O2 O4'), DOWN = loop('O1 O3 O5'), up = loop('I0 I2 I4'), down = loop('I1 I3 I5');
 
-  // The dodecahedron's outline joins the midpoints of the outer hexagon's
-  // sides. Those are not lines of the cube; only its three centre spokes are.
-  const mid = k => polar(2 * Math.sqrt(3), 120 + 60 * k);
-  const between = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  const dodeca = strokes('C-I0 C-I2 C-I4');
-  for (let k = 0; k < 6; k++) dodeca.push([...mid(k), ...mid(k + 1)]);
-  for (let k = 0; k < 6; k += 2) {
-    dodeca.push([...at['I' + k], ...between(mid(k), mid(k + 1), 0.22)]);
-    dodeca.push([...at['I' + (k + 2) % 6], ...between(mid(k), mid(k + 1), 0.78)]);
+  // The dodecahedron's corners are crossings of the cube's lines. Line O0-I2
+  // meets line O1-O5 at an outer corner and spoke C-O1 at an inner one; the
+  // rest follow by symmetry. `side` is -1 or 1, either side of 90 + 60k degrees.
+  const outer = (k, side) => polar(Math.sqrt(4.48), 90 + 60 * k + side * Math.atan(Math.sqrt(0.12)) * 180 / Math.PI);
+  const inner = k => polar(4 / 3, 90 + 60 * k); // k = 1, 3, 5
+  const dodeca = [];
+  for (let k = 0; k < 6; k++) {
+    dodeca.push([...outer(k, -1), ...outer(k, 1)]);     // along the big star's sides
+    dodeca.push([...outer(k, 1), ...outer(k + 1, -1)]); // short joins: the only edges not on a line of the cube
   }
+  for (const k of [1, 3, 5])
+    dodeca.push([...at.C, ...inner(k)], [...inner(k), ...outer(k - 1, 1)], [...inner(k), ...outer(k + 1, -1)]);
 
   // Visible faces, for frosting and lighting. nz is how directly a face looks
   // at the viewer (from the real solid); it leans outward from the centre.
@@ -43,13 +45,10 @@ const GEO = (() => {
   };
   const faces = (nz, s) => s.split(', ').map(f => face(nz, f.split(' ')));
   const TIP = RING / Math.sqrt(3); // where the star's two triangles cross
-  const pentagons = [0, 2, 4].flatMap(k => {
-    const a = between(mid(k), mid(k + 1), 0.22), b = between(mid(k), mid(k + 1), 0.78);
-    return [
-      face(0.795, ['C', 'I' + k, a, b, 'I' + (k + 2) % 6]),
-      face(0.188, ['I' + k, a, mid(k), mid(k + 5), between(mid(k + 4), mid(k + 5), 0.78)]),
-    ];
-  });
+  const pentagons = [1, 3, 5].flatMap(k => [
+    face(0.795, ['C', inner(k), outer(k + 1, -1), outer(k + 1, 1), inner(k + 2)]),
+    face(0.188, [inner(k), outer(k - 1, 1), outer(k, -1), outer(k, 1), outer(k + 1, -1)]),
+  ]);
   const FACES = {
     tetra: [...[1, 3, 5].map(k => face(1, ['O' + k, polar(TIP, 60 + 60 * k), polar(TIP, 120 + 60 * k)])),
       ...faces(1 / 3, 'C O0 O2, C O2 O4, C O4 O0')],
@@ -69,6 +68,7 @@ const GEO = (() => {
     dodeca: { name: 'Dodecahedron', faces: 12, front: dodeca, back: [] },
     icosa:  { name: 'Icosahedron', faces: 20, front: [...HEX, ...UP, ...down, ...strokes('O1-I1 O3-I3 O5-I5')], back: [] },
   };
-  for (const k in solids) solids[k].surfaces = FACES[k];
+  // apothem: distance from the centre to the outline's nearest side
+  for (const k in solids) Object.assign(solids[k], { surfaces: FACES[k], apothem: k === 'dodeca' ? 2 : Math.sqrt(12) });
   return { RING, nodes, links, solids };
 })();

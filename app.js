@@ -453,11 +453,11 @@ function draw() {
   runPass(backdrop, sceneT, { uRes: [W, H], uLight: P.light });
   show(web); show(rings);
   // Solids stack from 4 faces up to 20, each frosting everything below it.
-  for (const [key] of SOLIDS) {
+  for (const [key, s] of SOLIDS) {
     if (P.elements[key].on && level[key] > 0.002 && (P.haze || P.shade)) {
       if (P.haze) blurScene(px);
       // Reach the outside of the stroke, so shared edges below are frosted too.
-      const grow = 1 + (style(key, px).w / 2 + px) / (Math.sqrt(12) * S);
+      const grow = 1 + (style(key, px).w / 2 + px) / (s.apothem * S);
       runPass(panes[key], sceneT, { tBlur: blurA.texture, uRes: [W, H], uTurn: [ca * grow, sa * grow], uColor: rgb(P.elements[key].color),
         uLevel: level[key], uHaze: P.haze, uShade: P.shade, uLight: P.light });
     }
