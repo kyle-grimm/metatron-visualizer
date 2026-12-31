@@ -6,7 +6,7 @@ const BEATS_TOTAL = SOLIDS.reduce((n, [, s]) => n + s.faces, 0);
 
 /* ---------- parameters ---------- */
 const DEFAULTS = {
-  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1, swing3d: 0,
+  bpm: 100, solidMode: 'poly', solidSharp: 1.5, solidDepth: 1,
   circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08,
   lineSpeed: 0.07, lineDepth: 0.7,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
@@ -31,8 +31,7 @@ const CONTROLS = [
   { title: 'Platonic solids', items: [
     ['solidMode', 'Timing', { poly: 'Together (polyrhythm)', seq: 'One at a time' }],
     ['solidSharp', 'Fade shape', 0.3, 6, 0.1, v => v.toFixed(1)],
-    ['solidDepth', 'Fade depth', 0, 1, 0.01, pct],
-    ['swing3d', '3D swing', 0, 180, 1, v => v + '°'] ] },
+    ['solidDepth', 'Fade depth', 0, 1, 0.01, pct] ] },
   { title: 'Circle waves', items: [
     ['wave', 'Direction', { out: 'Outward', in: 'Inward', sweep: 'Sweep across', spiral: 'Spiral', scatter: 'Scatter' }],
     ['shape', 'LFO shape', { sine: 'Sine', tri: 'Triangle', pulse: 'Pulse and decay' }],
@@ -222,7 +221,7 @@ function batch(count, attrs, vertex, fragment) {
   return { data, mesh, program, flush() { for (const n in attrs) g.attributes[n].needsUpdate = true; } };
 }
 
-const lineCount = GEO.links.length + SOLIDS.reduce((n, [, s]) => n + s.edges.length, 0);
+const lineCount = GEO.links.length + SOLIDS.reduce((n, [, s]) => n + s.front.length + s.back.length, 0);
 const strokes = batch(lineCount, { iEnds: 4, iStyle: 3, iColor: 3 }, `
   in vec2 position; in vec4 iEnds; in vec3 iStyle, iColor;
   uniform vec2 uRes; uniform float uGlow, uPx;
@@ -281,7 +280,7 @@ const FIELDS = { // how late the wave reaches a point (x, y in units of the oute
 const wave = (phase, x, y, depth) =>
   1 - depth + depth * SHAPES[P.shape](fract(phase - P.spread * FIELDS[P.wave](x, y)));
 
-// Fade level (0..1) and position in the cycle (-.5...5, peak at 0) of each solid.
+// Fade level (0..1) of each solid.
 // Together: a solid with N faces peaks every N beats. One at a time: each holds
 // the stage for N beats, 50 beats in all.
 function solidLevels() {
@@ -292,11 +291,12 @@ function solidLevels() {
     if (P.solidMode === 'seq') { p = (pos - start) / s.faces - 0.5; active = p >= -0.5 && p < 0.5; start += s.faces; }
     else p = fract(clock.beat / s.faces + 0.5) - 0.5;
     const env = active ? Math.pow(0.5 + 0.5 * Math.cos(TAU * p), P.solidSharp) : 0;
-    out[key] = { level: 1 - P.solidDepth + P.solidDepth * env, p: active ? p : 0 };
+    out[key] = { level: 1 - P.solidDepth + P.solidDepth * env };
   }
   return out;
 }
 
+const BACK = 0.3; // strength of a solid's hidden edges
 const rgbCache = {};
 const rgb = hex => rgbCache[hex] ||= [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
@@ -331,17 +331,9 @@ function draw() {
 
   const levels = solidLevels();
   for (const [key, s] of SOLIDS) {
-    const { level: l, p } = levels[key], st = style(key, px);
-    level[key] = l;
-    // Optional 3D swing between peaks (off by default); always aligned at each peak.
-    const ang = P.swing3d * Math.PI / 180 * Math.pow(Math.sin(TAU * p), 3), c = Math.cos(ang), q = Math.sin(ang);
-    const ux = 0.8, uy = 0.6; // swing axis, in the screen plane
-    const v = s.pts.map(([x, y, z]) => {
-      const d = (ux * x + uy * y) * (1 - c);
-      return [x * c + uy * z * q + ux * d, y * c - ux * z * q + uy * d, z * c + (ux * y - uy * x) * q];
-    });
-    const shade = z => l * (0.72 + 0.28 * z / s.depth); // far edges are dimmer
-    for (const [i, j] of s.edges) put(v[i][0], v[i][1], v[j][0], v[j][1], st, shade(v[i][2]), shade(v[j][2]));
+    const l = level[key] = levels[key].level, st = style(key, px);
+    for (const e of s.front) put(...e, st, l, l);
+    for (const e of s.back) put(...e, st, l * BACK, l * BACK);
   }
 
   const cs = style('circles', px), R = rings.data;

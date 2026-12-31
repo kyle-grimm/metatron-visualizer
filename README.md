@@ -21,4 +21,4 @@ Static files with no build step; open `index.html` directly or host the folder a
 - `app.js`: settings (`DEFAULTS`, `CONTROLS`), sidebar, modulation and drawing
 - `vendor/ogl.min.js`: the parts of [OGL](https://github.com/oframe/ogl) 1.0.11 used here (Unlicense), bundled with esbuild from `export {Renderer,Program,Mesh,Geometry} from 'ogl'` as an IIFE named `OGL`
 
-The solids are true 3D projections seen down a 3-fold axis. The tetrahedron, cube, octahedron and icosahedron land on the outer circle centres. The dodecahedron has 12 outer corners, so they sit in pairs around them.
+The star tetrahedron, cube, octahedron and icosahedron are picked from the cube's own 78 lines, so they always read as accents of it. The dodecahedron's outline is not on those lines (only its three centre spokes are); it joins the midpoints of the outer hexagon's sides.
