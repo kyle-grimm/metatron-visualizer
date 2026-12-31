@@ -9,7 +9,7 @@ const STEPS = 16; // quarter notes
 /* ---------- parameters ---------- */
 const DEFAULTS = {
   bpm: 100, timing: 'step', fadeIn: 0.15, fadeOut: 1.5, solidSharp: 1.5, solidDepth: 1, opacitySpeed: 1.5, opacityDepth: 0.85,
-  circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08, field: 0.22,
+  circleSpeed: 0.2, circleSync: 'free', wave: 'out', shape: 'sine', spread: 0.6, circleDepth: 0.95, fill: 0.08, backdrop: 0.06,
   lineSpeed: 0.07, lineDepth: 0.7,
   haze: 0.85, blur: 0.5, shade: 0.6, light: 0.5,
   accent: 0.6, kick: 0.25, width: 1.6, glow: 0.2, spin: 0, zoom: 1,
@@ -61,7 +61,7 @@ const CONTROLS = [
     ['spread', 'Wave spread', 0, 2, 0.01, v => v.toFixed(2)],
     ['circleDepth', 'Fade depth', 0, 1, 0.01, pct],
     ['fill', 'Fill', 0, 0.5, 0.01, pct],
-    ['field', 'Background', 0, 1, 0.01, pct] ] },
+    ['backdrop', 'Background', 0, 0.5, 0.01, pct] ] },
   { title: 'Connecting lines', items: [
     ['lineSpeed', 'LFO speed', 0, 2, 0.01, v => v.toFixed(2) + ' Hz'],
     ['lineDepth', 'Fade depth', 0, 1, 0.01, pct] ] },
@@ -570,12 +570,12 @@ function draw() {
     ring(rings, x, y, cs.w, cs.on ? a * cs.a : 0);
   });
   // Background circles: the same wave, carried on past the figure.
-  if (cs.on && P.field) {
+  if (cs.on && P.backdrop) {
     const reach = Math.hypot(W, H) / 2 / S + 1, edge = S + cs.w;
     for (const [x, y] of GEO.field) {
       if (Math.hypot(x, y) > reach) break;
       if (Math.abs(X(x, y)) > W / 2 + edge || Math.abs(Y(x, y)) > H / 2 + edge) continue;
-      ring(field, x, y, P.width * px, P.field * wave(clock.circle, x / GEO.RING, y / GEO.RING, P.circleDepth));
+      ring(field, x, y, P.width * px, P.backdrop * wave(clock.circle, x / GEO.RING, y / GEO.RING, P.circleDepth));
     }
   }
 
