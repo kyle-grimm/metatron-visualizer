@@ -3,3 +3,6 @@ Thumbs.db
 .claude/
 .vercel/
 node_modules/
+
+.vercel
+.env*
